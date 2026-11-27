@@ -6,7 +6,7 @@
 <main aria-label="Reproducción de la corrida TurtleBot"><canvas id="frame" width="1120" height="670" role="img" aria-label="Laberinto y consola con las velocidades emitidas durante la corrida"></canvas>
 <div class="controls"><button id="play">Reproducir</button><button id="live">Ejecutar en vivo</button><label>Velocidad <select id="speed"><option value="1">1×</option><option value="7" selected>7×</option><option value="20">20×</option></select></label><input id="scrub" type="range" aria-label="Tiempo simulado" min="0" step=".2"><output id="status"></output></div>
 </main><p>La reproducción muestra la corrida registrada. «Ejecutar en vivo» inicia otra simulación en el navegador y muestra las órdenes de avance y giro conforme se calculan.</p>
-<script type="text/plain" id="worker-code">"use strict";
+<details><summary>Ver video de la corrida completa</summary><video controls preload="none" width="1120" style="display:block;max-width:100%;height:auto;margin-top:12px" src="Video_TurtleBot_en_vivo.webm"></video></details><script type="text/plain" id="worker-code">"use strict";
 // Banco cinemático ejecutado en un worker. El controlador solo recibe LiDAR y odometría.
 const TAU=2*Math.PI, da=TAU/120;
 const wrap=a=>Math.atan2(Math.sin(a),Math.cos(a));
