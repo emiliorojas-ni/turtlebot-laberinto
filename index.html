@@ -6,7 +6,7 @@
 <main aria-label="Reproducción de la corrida TurtleBot"><canvas id="frame" width="1120" height="670" role="img" aria-label="Laberinto y consola con las velocidades emitidas durante la corrida"></canvas>
 <div class="controls"><button id="play">Reproducir</button><button id="live">Ejecutar en vivo</button><label>Velocidad <select id="speed"><option value="1">1×</option><option value="7" selected>7×</option><option value="20">20×</option></select></label><input id="scrub" type="range" aria-label="Tiempo simulado" min="0" step=".2"><output id="status"></output></div>
 </main><p>La reproducción muestra la corrida registrada. «Ejecutar en vivo» inicia otra simulación en el navegador y muestra las órdenes de avance y giro conforme se calculan.</p>
-<details><summary>Ver video de la corrida completa</summary><video controls preload="none" width="1120" style="display:block;max-width:100%;height:auto;margin-top:12px" src="Video_TurtleBot_en_vivo.webm"></video></details><script type="text/plain" id="worker-code">"use strict";
+<details id="lidar"><summary>Ver los 120 datos del LiDAR (m)</summary><pre id="ranges" style="white-space:pre-wrap;line-height:1.7">Iniciá la ejecución en vivo para recibir un barrido.</pre></details><details><summary>Ver video de la corrida completa</summary><video controls preload="none" width="1120" style="display:block;max-width:100%;height:auto;margin-top:12px" src="Video_TurtleBot_en_vivo.webm"></video></details><script type="text/plain" id="worker-code">"use strict";
 // Banco cinemático ejecutado en un worker. El controlador solo recibe LiDAR y odometría.
 const TAU=2*Math.PI, da=TAU/120;
 const wrap=a=>Math.atan2(Math.sin(a),Math.cos(a));
@@ -94,6 +94,7 @@ self.onmessage=({data: grid})=>{
     }
   });
   const odom=pose.slice(), control=new Control(), bias=.0004*Math.sign(gauss());
+  let scanPose;
   let step=0, v=0,w=0,r,hits=0,touching=false,out=null,dist=0;
   const frame=()=>{
     // 140 pasos representan siete segundos simulados por segundo de presentación.
@@ -102,6 +103,7 @@ self.onmessage=({data: grid})=>{
     let done=false;
     for(;step<until;step++){
       if(step%4===0){
+        scanPose=pose.slice();
         r=Array.from({length:120},(_,k)=>{
           const a=pose[2]+k*da, dx=Math.cos(a)||1e-12,dy=Math.sin(a)||1e-12;
           let nearest=Infinity;
@@ -130,7 +132,7 @@ self.onmessage=({data: grid})=>{
         done=true;break;
       }
     }
-    self.postMessage({batch,done,out,hits,dist});
+    self.postMessage({batch,done,out,hits,dist,scan:r,scanPose});
     if(!done)setTimeout(frame,100);
   };
   frame();
@@ -143,7 +145,7 @@ self.onmessage=({data: grid})=>{
 const captured=JSON.parse(document.querySelector("#telemetry").textContent);
 const {grid}=captured;
 let {data,stats}=captured;
-let liveWorker=null, liveFinished=false, liveMode=false;
+let liveWorker=null, liveFinished=false, liveMode=false, scan=null, scanPose=null;
 
 const canvas=document.querySelector("#frame"), c=canvas.getContext("2d"), scrub=document.querySelector("#scrub"), out=document.querySelector("#status");
 const play=document.querySelector("#play"), speed=document.querySelector("#speed");
@@ -168,6 +170,16 @@ function draw(t){
  c.save(); c.beginPath(); c.rect(x,y,600,480); c.clip();
  c.beginPath(); c.strokeStyle="#5abed2"; c.lineWidth=2;
  for(let i=0;i<=idx;i++){const a=data[i]; if(i)c.lineTo(xm(a[1]),ym(a[2]));else c.moveTo(xm(a[1]),ym(a[2]))}c.stroke();
+ if(scan&&scanPose){
+   const [sx,sy,heading]=scanPose;
+   c.beginPath();
+   scan.forEach((distance,i)=>{
+     if(!Number.isFinite(distance))return;
+     const angle=heading+i*Math.PI/60;
+     c.moveTo(xm(sx),ym(sy));c.lineTo(xm(sx+distance*Math.cos(angle)),ym(sy+distance*Math.sin(angle)));
+   });
+   c.strokeStyle="rgba(245,198,108,.34)";c.lineWidth=1;c.stroke();
+ }
  const px=xm(row[1]),py=ym(row[2]); c.beginPath(); c.arc(px,py,5,0,2*Math.PI); c.fillStyle=green;c.fill();
  c.beginPath();c.moveTo(px,py);c.lineTo(px+12*Math.cos(row[3]),py-12*Math.sin(row[3]));c.strokeStyle=green;c.stroke();c.restore();
  label("● Robot",30,638,green,13);label("━ Trayectoria",115,638,"#5abed2",13);label("■ Salida",236,638,"#f5c66c",13);
@@ -190,17 +202,27 @@ function draw(t){
  } else {
     label("Estado  "+(Math.abs(row[7])>.0001?"avanzando":Math.abs(row[8])>.0001?"girando":"detenido"),672,556,muted,14,mono);
  }
+ if(scan){
+   const m=i=>Number.isFinite(scan[i])?fixed(scan[i],2):"∞";
+   label("LiDAR (m)  Frente "+m(0)+"  Izq. "+m(30)+"  Der. "+m(90),672,604,"#f5c66c",13,mono);
+ } else {
+   label("LiDAR disponible en ejecución en vivo",672,604,muted,12,mono);
+ }
  rect(652,633,438,4,"#294248");rect(652,633,438*Math.min(1,t/end),4,green);
 }
 function show(){draw(current);scrub.value=current;out.value=liveMode?clock(current):clock(current)+" / "+clock(end)}
 function loop(ts){if(playing){current=Math.min(end,current+(ts-previous)/1000*Number(speed.value));if(current>=end){playing=false;play.textContent="Reiniciar"}show()}previous=ts;requestAnimationFrame(loop)}
 
 const liveButton=document.querySelector("#live");
+function showRanges(){
+ document.querySelector("#ranges").textContent=scan?scan.map((d,i)=>String(3*i).padStart(3)+"°  "+(Number.isFinite(d)?fixed(d,2):"∞")).join("    ")+"\n∞ = sin retorno válido.": "Iniciá la ejecución en vivo para recibir un barrido.";
+}
+document.querySelector("#lidar").ontoggle=showRanges;
 function resetLive(){
  if(liveWorker)liveWorker.terminate();
- liveWorker=null;liveMode=false;liveFinished=false;data=captured.data;stats=captured.stats;
+ liveWorker=null;liveMode=false;liveFinished=false;scan=null;scanPose=null;data=captured.data;stats=captured.stats;
  end=stats.tiempo_parada_s;current=0;scrub.max=end;scrub.disabled=false;speed.disabled=false;
- play.disabled=false;play.textContent="Reproducir";liveButton.textContent="Ejecutar en vivo";show();
+ play.disabled=false;play.textContent="Reproducir";liveButton.textContent="Ejecutar en vivo";showRanges();show();
 }
 liveButton.onclick=()=>{
  if(liveMode){resetLive();return}
@@ -213,7 +235,8 @@ liveButton.onclick=()=>{
    data.push(...result.batch);
    const last=data.at(-1);
    current=last[0];
-   liveFinished=result.done;
+   liveFinished=result.done;scan=result.scan;scanPose=result.scanPose;
+   if(document.querySelector("#lidar").open) showRanges();
    stats={tiempo_salida_s:result.out,choques:result.hits};
    show();
  };
@@ -242,3 +265,4 @@ window.grabar = async function(){
  const a=document.createElement("a");a.href=URL.createObjectURL(new Blob(chunks,{type:"video/webm"}));a.download="Demostracion_TurtleBot.webm";a.click();
 };
 </script></html>
+
